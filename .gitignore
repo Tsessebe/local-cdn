@@ -24,6 +24,9 @@ uploads/
 *.log
 npm-debug.log*
 
+# Local environment config (machine-specific, never commit)
+CLAUDE.local.md
+
 # JetBrains IDEs (WebStorm, IntelliJ, Rider, etc.)
 .idea/
 *.iml

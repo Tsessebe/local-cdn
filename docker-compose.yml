@@ -1,5 +1,6 @@
 services:
   localcdn:
+    image: 192.168.12.10:5000/localcdn:latest
     build:
       context: .
       dockerfile: Dockerfile
