@@ -1,4 +1,4 @@
-# LocalCDN
+# Local CDN
 
 A fast, self-hosted CDN for your local network — built with **Next.js 15**, **TypeScript**, **Prisma**, and **SQLite**. Designed as a drop-in replacement for go-fast-cdn, with first-class support for [Dashy](https://github.com/lissy93/dashy) favicon hosting.
 
@@ -43,7 +43,7 @@ Open **http://localhost:3000** (or your LAN IP) in a browser.
 
 ```bash
 npm install
-cp .env.example .env.local
+cp .env.example .env
 npm run db:migrate
 npm run dev
 ```
