@@ -9,6 +9,8 @@ Optimised for serving Dashy favicons and static assets over a LAN.
 
 ```
 local-cdn/
+├── public/
+│   └── icon.png                         # App logo (browser tab + sidebar)
 ├── src/
 │   ├── app/
 │   │   ├── api/
@@ -20,30 +22,31 @@ local-cdn/
 │   │   │   ├── stats/route.ts           # Usage statistics
 │   │   │   ├── settings/route.ts        # Read/write settings
 │   │   │   └── health/route.ts          # Docker health check
-│   │   ├── page.tsx                     # Dashboard
+│   │   ├── page.tsx                     # Dashboard (Server Component)
 │   │   ├── upload/page.tsx              # Upload UI
 │   │   ├── files/page.tsx               # File browser
 │   │   ├── settings/page.tsx            # Settings UI
-│   │   ├── layout.tsx                   # Root layout
+│   │   ├── layout.tsx                   # Root layout + metadata icons
 │   │   └── globals.css                  # Tailwind + custom animations
 │   ├── components/
-│   │   ├── layout/Sidebar.tsx           # Navigation sidebar
+│   │   ├── layout/Sidebar.tsx           # Navigation sidebar (next/image logo)
 │   │   └── ui/
-│   │       ├── FileCard.tsx             # Per-file card with preview + actions
+│   │       ├── FileCard.tsx             # Per-file card with preview, actions + inline tag editing
 │   │       ├── UploadZone.tsx           # Drag-and-drop uploader
-│   │       └── StatCard.tsx             # Dashboard stat tile
+│   │       └── StatCard.tsx             # Dashboard stat tile (Server Component)
 │   ├── lib/
 │   │   ├── prisma.ts                    # Prisma singleton
 │   │   ├── files.ts                     # Storage helpers, MIME, category detection
-│   │   └── utils.ts                     # cn(), formatBytes(), formatDate()
+│   │   └── utils.ts                     # cn(), formatBytes(), formatDate(), copyToClipboard()
 │   └── types/index.ts                   # Shared TypeScript types
 ├── prisma/
-│   ├── schema.prisma                    # SQLite schema (File, Settings)
+│   ├── schema.prisma                    # SQLite schema (File, Settings) — no enums
 │   └── migrations/                      # SQL migration files
+├── .gitattributes                       # LF line-ending rules (critical for Docker shell scripts)
 ├── Dockerfile                           # Multi-stage Docker build
 ├── docker-compose.yml                   # Compose with persistent volume
 ├── docker-entrypoint.sh                 # Runs migrations then starts app
-└── next.config.js                       # Standalone output + CORS headers
+└── next.config.js                       # Standalone output, serverExternalPackages, CORS headers
 ```
 
 ---
@@ -59,18 +62,22 @@ local-cdn/
 | mimeType     | String   | Detected MIME type                         |
 | size         | Int      | Bytes                                      |
 | path         | String   | Relative path on disk: `images/abc123.png` |
-| category     | Enum     | IMAGE, FAVICON, DOCUMENT, FONT, OTHER      |
-| tags         | String   | Comma-separated tags                       |
+| category     | String   | `"IMAGE"` \| `"FAVICON"` \| `"DOCUMENT"` \| `"FONT"` \| `"OTHER"` — stored as plain string, SQLite has no enum type |
+| tags         | String   | Comma-separated tags (split to `string[]` by `mapToCDNFile()`) |
 | downloads    | Int      | Incremented on each CDN serve              |
 | createdAt    | DateTime |                                            |
 | updatedAt    | DateTime |                                            |
 
+> **Important:** The `FileCategory` union type (`src/types/index.ts`) is the TypeScript-layer enforcement of valid category values. The DB stores a plain `String`. Never add a Prisma `enum` block — SQLite does not support native enums.
+
 ### `Settings` (singleton, id=1)
-| Column           | Type   | Default                |
-|-----------------|--------|------------------------|
-| maxUploadSizeMb  | Int    | 50                     |
-| allowedTypes     | String | `image/*,...`          |
+| Column           | Type     | Default                |
+|-----------------|----------|------------------------|
+| maxUploadSizeMb  | Int      | 50                     |
+| allowedTypes     | String   | `image/*,text/*,...`   |
 | cdnBaseUrl       | String | `""`                   |
+| createdAt        | DateTime |                        |
+| updatedAt        | DateTime |                        |
 
 ---
 
@@ -85,7 +92,7 @@ local-cdn/
 | GET    | `/api/files`                  | List files (page, pageSize, category, search) |
 | GET    | `/api/files/:id`              | Get single file metadata           |
 | DELETE | `/api/files/:id`              | Delete file from disk + DB         |
-| PATCH  | `/api/files/:id`              | Update tags                        |
+| PATCH  | `/api/files/:id`              | Update tags — body: `{ tags: string[] }` |
 | GET    | `/api/stats`                  | Dashboard stats                    |
 | GET    | `/api/settings`               | Read settings                      |
 | PUT    | `/api/settings`               | Update settings                    |
@@ -129,6 +136,8 @@ items:
 
 In Docker, `DATABASE_URL` and `UPLOADS_DIR` both point under `/data` (a named volume).
 
+> **Important:** Prisma CLI reads `.env`, **not** `.env.local`. Always copy to `.env` for local development. `.env.local` is Next.js-only and is never read by the Prisma CLI.
+
 ---
 
 ## Development Workflow
@@ -137,11 +146,14 @@ In Docker, `DATABASE_URL` and `UPLOADS_DIR` both point under `/data` (a named vo
 # Install deps
 npm install
 
-# Set up env
-cp .env.example .env.local
+# Set up env — must be .env, not .env.local (Prisma CLI requirement)
+cp .env.example .env
 
 # Run migrations
 npm run db:migrate
+
+# Regenerate Prisma client after schema changes
+npm run db:generate
 
 # Start dev server
 npm run dev
@@ -162,6 +174,7 @@ npm run db:studio
 2. Import `<Sidebar />` from `@/components/layout/Sidebar`
 3. Add a nav entry in `src/components/layout/Sidebar.tsx` (`navItems` array)
 4. Use `'use client'` directive for interactive pages
+5. Pure display components (no hooks/events) should **not** have `'use client'` — keep them as Server Components so icon/component props can be passed from server pages without RSC serialization errors
 
 ### Adding a new DB field
 1. Edit `prisma/schema.prisma`
@@ -204,6 +217,47 @@ Migrations run automatically on container start via `docker-entrypoint.sh`.
 - **Async params**: Next.js 15 — route params are `Promise<{...}>`, always `await params`
 - **Error handling**: All API routes wrap logic in try/catch and return `{ error: string }` on failure
 - **CORS**: All `/api/cdn/*` and `/api/favicon` responses include `Access-Control-Allow-Origin: *`
+- **CDN URLs**: Generated by `getFileUrl()` in `src/lib/files.ts` — path is `/api/cdn/<relative>`, never `/cdn/<relative>`
+- **No Prisma enums**: SQLite does not support native enums. Use `String` in the schema and the `FileCategory` TypeScript union type for app-layer type safety
+- **`serverExternalPackages`**: Must be a **top-level** key in `next.config.js`, never nested inside `experimental`. Required for `@prisma/client`, `prisma`, and `sharp` to avoid Webpack bundling native `.node` binaries
+- **Server Components**: Pure display components with no hooks or event handlers (e.g. `StatCard`) must not have `'use client'`. Passing React component references (e.g. Lucide icons) as props across a server→client boundary causes a serialization error
+
+---
+
+## Key Library Notes
+
+### `src/lib/files.ts` exports
+| Export | Description |
+|--------|-------------|
+| `UPLOADS_DIR` | Resolved upload root from `UPLOADS_DIR` env var |
+| `ensureUploadsDir()` | Creates upload dir + category subdirs if missing |
+| `detectCategory()` | Infers `FileCategory` from MIME type and filename |
+| `getCategoryDir()` | Maps `FileCategory` → subdirectory name |
+| `generateFilename()` | UUID + original extension |
+| `saveFile()` | Writes buffer to disk, returns relative path |
+| `deleteFile()` | Removes file from disk if it exists |
+| `getFileUrl()` | Builds full CDN URL: `<base>/api/cdn/<path>` |
+| `formatFileSize()` | Human-readable bytes string |
+| `mapToCDNFile()` | Converts raw Prisma record → `CDNFile` (splits tags string → array) |
+| `getMimeType()` | MIME lookup via `mime-types`, falls back to `application/octet-stream` |
+
+### `src/lib/utils.ts` exports
+| Export | Description |
+|--------|-------------|
+| `cn()` | `clsx` + `tailwind-merge` class helper |
+| `formatBytes()` | Human-readable bytes (B / KB / MB / GB) |
+| `formatDate()` | Locale date string (en-ZA format) |
+| `copyToClipboard()` | `navigator.clipboard.writeText` wrapper — client-side only |
+
+### `FileCard` component props
+| Prop | Type | Description |
+|------|------|-------------|
+| `file` | `CDNFile` | File to display |
+| `onDelete` | `(id: string) => void` | Called after successful delete |
+| `onUpdate` | `(file: CDNFile) => void` | Called after successful tag save |
+| `className` | `string` | Optional extra Tailwind classes |
+
+Tag editing is fully inline: click the pencil icon (visible on hover), edit comma-separated tags, press **Enter** to save or **Esc** to cancel. Calls `PATCH /api/files/:id`.
 
 ---
 
