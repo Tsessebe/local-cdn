@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 FROM node:20-alpine AS base
-RUN apk add --no-cache libc6-compat
+RUN apk add --no-cache libc6-compat openssl
 
 # ── deps ──────────────────────────────────────────────────────────────────────
 FROM base AS deps
@@ -42,6 +42,11 @@ COPY --from=builder /app/node_modules/.prisma  ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma  ./node_modules/@prisma
 COPY --from=builder /app/node_modules/prisma   ./node_modules/prisma
 COPY --from=builder /app/prisma ./prisma
+
+# Grant nextjs ownership so migrate can run without root
+RUN chown -R nextjs:nodejs ./node_modules/.prisma \
+ && chown -R nextjs:nodejs ./node_modules/@prisma \
+ && chown -R nextjs:nodejs ./node_modules/prisma
 
 # Entrypoint script
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
