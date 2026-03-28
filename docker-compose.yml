@@ -1,0 +1,27 @@
+services:
+  localcdn:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: localcdn
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - localcdn_data:/data
+    environment:
+      DATABASE_URL: file:/data/localcdn.db
+      UPLOADS_DIR: /data/uploads
+      # Set this to your LAN IP/hostname so generated URLs work from other devices
+      NEXT_PUBLIC_CDN_URL: ${CDN_BASE_URL:-http://localhost:3000}
+      NODE_ENV: production
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  localcdn_data:
+    driver: local

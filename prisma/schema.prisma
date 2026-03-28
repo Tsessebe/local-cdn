@@ -1,0 +1,38 @@
+// prisma/schema.prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model File {
+  id           String   @id @default(uuid())
+  filename     String   // stored filename (uuid-based)
+  originalName String   // original upload name
+  mimeType     String
+  size         Int
+  path         String   // relative path on disk
+  category     String   @default("OTHER")   // ← String, not enum
+  tags         String   @default("")        // comma-separated tags
+  downloads    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([mimeType])
+  @@index([category])
+  @@index([createdAt])
+}
+
+model Settings {
+  id              Int      @id @default(1)
+  maxUploadSizeMb Int      @default(50)
+  allowedTypes    String   @default("image/*,text/*,application/json,application/xml,application/pdf")
+  cdnBaseUrl      String   @default("")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// ← enum Category block entirely removed
