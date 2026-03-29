@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 FROM node:20-alpine AS base
-RUN apk add --no-cache libc6-compat openssl
+RUN apk add --no-cache libc6-compat
 
 # ── deps ──────────────────────────────────────────────────────────────────────
 FROM base AS deps
@@ -29,6 +29,11 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
+# OpenSSL is required by Prisma to detect the correct query-engine binary.
+# Without it Prisma warns, defaults to openssl-1.1.x, then tries to write
+# a fresh binary — which fails if the directory is root-owned.
+RUN apk add --no-cache openssl
+
 RUN addgroup --system --gid 1001 nodejs \
  && adduser  --system --uid 1001 nextjs
 
@@ -43,10 +48,11 @@ COPY --from=builder /app/node_modules/@prisma  ./node_modules/@prisma
 COPY --from=builder /app/node_modules/prisma   ./node_modules/prisma
 COPY --from=builder /app/prisma ./prisma
 
-# Grant nextjs ownership so migrate can run without root
-RUN chown -R nextjs:nodejs ./node_modules/.prisma \
- && chown -R nextjs:nodejs ./node_modules/@prisma \
- && chown -R nextjs:nodejs ./node_modules/prisma
+# Give the nextjs user write access to Prisma engine directories so that
+# Prisma can cache / verify its query-engine binary at startup.
+RUN chown -R nextjs:nodejs /app/node_modules/.prisma \
+ && chown -R nextjs:nodejs /app/node_modules/@prisma \
+ && chown -R nextjs:nodejs /app/node_modules/prisma
 
 # Entrypoint script
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
