@@ -1,7 +1,7 @@
 // src/app/api/files/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { mapToCDNFile } from '@/lib/files';
+import { mapToCDNFile, getBaseUrlFromRequest } from '@/lib/files';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,8 +35,10 @@ export async function GET(req: NextRequest) {
       prisma.file.count({ where }),
     ]);
 
+    const baseUrl = getBaseUrlFromRequest(req);
+
     return NextResponse.json({
-      files: files.map(mapToCDNFile),
+      files: files.map((f) => mapToCDNFile(f, baseUrl)),
       total,
       page,
       pageSize,

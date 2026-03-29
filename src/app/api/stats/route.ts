@@ -1,12 +1,12 @@
 // src/app/api/stats/route.ts
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { mapToCDNFile } from '@/lib/files';
+import { mapToCDNFile, getBaseUrlFromRequest } from '@/lib/files';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const [allFiles, recentRaw] = await Promise.all([
       prisma.file.findMany({ select: { size: true, downloads: true, category: true } }),
@@ -28,12 +28,14 @@ export async function GET() {
       byCategory[f.category] = (byCategory[f.category] ?? 0) + 1;
     }
 
+    const baseUrl = getBaseUrlFromRequest(req);
+
     return NextResponse.json({
       totalFiles,
       totalSize,
       totalDownloads,
       byCategory,
-      recentFiles: recentRaw.map(mapToCDNFile),
+      recentFiles: recentRaw.map((f) => mapToCDNFile(f, baseUrl)),
     });
   } catch (error) {
     console.error('Stats error:', error);

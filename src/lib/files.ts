@@ -70,7 +70,29 @@ export async function deleteFile(relativePath: string): Promise<void> {
 export function getFileUrl(relativePath: string, baseUrl?: string): string {
   const base = baseUrl ?? process.env.NEXT_PUBLIC_CDN_URL ?? '';
   return `${base}/api/cdn/${relativePath.replace(/\\/g, '/')}`;
+}
 
+/**
+ * Derives the public base URL from an incoming request.
+ * Respects x-forwarded-proto / x-forwarded-host headers set by reverse proxies
+ * (e.g. Portainer, Nginx, Traefik) so the generated CDN links always match
+ * whatever host/port the browser is actually using.
+ *
+ * Falls back to NEXT_PUBLIC_CDN_URL env var, then to a plain http:// URL
+ * built from the Host header.
+ */
+export function getBaseUrlFromRequest(req: Request): string {
+  // Explicit env override takes lowest priority so runtime host always wins
+  const proto =
+    req.headers.get('x-forwarded-proto') ??
+    (process.env.NEXT_PUBLIC_CDN_URL?.startsWith('https') ? 'https' : 'http');
+  const host =
+    req.headers.get('x-forwarded-host') ??
+    req.headers.get('host') ??
+    (process.env.NEXT_PUBLIC_CDN_URL
+      ? new URL(process.env.NEXT_PUBLIC_CDN_URL).host
+      : 'localhost:3000');
+  return `${proto}://${host}`;
 }
 
 export function formatFileSize(bytes: number): string {
@@ -79,19 +101,22 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
 }
 
-export function mapToCDNFile(dbFile: {
-  id: string;
-  filename: string;
-  originalName: string;
-  mimeType: string;
-  size: number;
-  path: string;
-  category: string;
-  tags: string;
-  downloads: number;
-  createdAt: Date;
-  updatedAt: Date;
-}): CDNFile {
+export function mapToCDNFile(
+  dbFile: {
+    id: string;
+    filename: string;
+    originalName: string;
+    mimeType: string;
+    size: number;
+    path: string;
+    category: string;
+    tags: string;
+    downloads: number;
+    createdAt: Date;
+    updatedAt: Date;
+  },
+  baseUrl?: string
+): CDNFile {
   return {
     id: dbFile.id,
     filename: dbFile.filename,
@@ -104,7 +129,7 @@ export function mapToCDNFile(dbFile: {
     downloads: dbFile.downloads,
     createdAt: dbFile.createdAt.toISOString(),
     updatedAt: dbFile.updatedAt.toISOString(),
-    url: getFileUrl(dbFile.path),
+    url: getFileUrl(dbFile.path, baseUrl),
   };
 }
 

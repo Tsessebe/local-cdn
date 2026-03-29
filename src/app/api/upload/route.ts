@@ -7,6 +7,7 @@ import {
   saveFile,
   mapToCDNFile,
   ensureUploadsDir,
+  getBaseUrlFromRequest,
 } from '@/lib/files';
 
 export const runtime = 'nodejs';
@@ -16,6 +17,7 @@ export async function POST(req: NextRequest) {
   try {
     await ensureUploadsDir();
 
+    const baseUrl = getBaseUrlFromRequest(req);
     const formData = await req.formData();
     const files = formData.getAll('files') as File[];
     const tagsRaw = formData.get('tags') as string | null;
@@ -56,7 +58,7 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      results.push({ success: true, file: mapToCDNFile(dbFile) });
+      results.push({ success: true, file: mapToCDNFile(dbFile, baseUrl) });
     }
 
     if (results.length === 1) {
