@@ -1,9 +1,12 @@
 // src/app/page.tsx
 import Link from 'next/link';
+import { headers } from 'next/headers';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { StatCard } from '@/components/ui/StatCard';
 import { FileCard } from '@/components/ui/FileCard';
 import { formatBytes } from '@/lib/utils';
+import { prisma } from '@/lib/prisma';
+import { mapToCDNFile } from '@/lib/files';
 import {
   Files,
   HardDrive,
@@ -15,18 +18,63 @@ import {
 } from 'lucide-react';
 import type { StatsResponse } from '@/types';
 
-async function getStats(): Promise<StatsResponse | null> {
+/**
+ * Derive the public base URL from the browser-facing request headers.
+ * Works behind Portainer / reverse proxies that set x-forwarded-* headers.
+ */
+async function getBaseUrl(): Promise<string> {
+  const h = await headers();
+  const proto = h.get('x-forwarded-proto') ?? 'http';
+  const host =
+    h.get('x-forwarded-host') ??
+    h.get('host') ??
+    'localhost:3000';
+  return `${proto}://${host}`;
+}
+
+/**
+ * Query the DB directly — no internal HTTP hop — so the URLs embedded in
+ * each CDNFile reflect the real browser-facing host, not localhost:3000.
+ */
+async function getStats(baseUrl: string): Promise<StatsResponse | null> {
   try {
-    const baseUrl = process.env.NEXT_PUBLIC_CDN_URL ?? 'http://localhost:3000';
-    const res = await fetch(`${baseUrl}/api/stats`, { cache: 'no-store' });
-    return res.ok ? res.json() : null;
+    const [allFiles, recentRaw] = await Promise.all([
+      prisma.file.findMany({
+        select: { size: true, downloads: true, category: true },
+      }),
+      prisma.file.findMany({ orderBy: { createdAt: 'desc' }, take: 5 }),
+    ]);
+
+    const totalFiles = allFiles.length;
+    const totalSize = allFiles.reduce((acc, f) => acc + f.size, 0);
+    const totalDownloads = allFiles.reduce((acc, f) => acc + f.downloads, 0);
+
+    const byCategory: Record<string, number> = {
+      IMAGE: 0,
+      FAVICON: 0,
+      DOCUMENT: 0,
+      FONT: 0,
+      OTHER: 0,
+    };
+    for (const f of allFiles) {
+      byCategory[f.category] = (byCategory[f.category] ?? 0) + 1;
+    }
+
+    return {
+      totalFiles,
+      totalSize,
+      totalDownloads,
+      byCategory,
+      recentFiles: recentRaw.map((f) => mapToCDNFile(f, baseUrl)),
+    };
   } catch {
     return null;
   }
 }
 
 export default async function DashboardPage() {
-  const stats = await getStats();
+  const baseUrl = await getBaseUrl();
+  const stats = await getStats(baseUrl);
 
   return (
     <div className="flex min-h-screen bg-zinc-950 bg-grid">
@@ -119,7 +167,7 @@ export default async function DashboardPage() {
                   <p className="text-zinc-400 mt-1">
                     icon:{' '}
                     <span className="text-indigo-400">
-                      http://&lt;your-host&gt;:3000/api/cdn/favicons/&lt;filename&gt;.png
+                      {baseUrl}/api/cdn/favicons/&lt;filename&gt;.png
                     </span>
                   </p>
                   <p className="text-zinc-400 mt-1">
@@ -128,7 +176,7 @@ export default async function DashboardPage() {
                   <p className="text-zinc-400">
                     icon:{' '}
                     <span className="text-indigo-400">
-                      http://&lt;your-host&gt;:3000/api/favicon?name=github
+                      {baseUrl}/api/favicon?name=github
                     </span>
                   </p>
                 </div>
