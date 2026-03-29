@@ -54,8 +54,9 @@ RUN chown -R nextjs:nodejs /app/node_modules/.prisma \
  && chown -R nextjs:nodejs /app/node_modules/@prisma \
  && chown -R nextjs:nodejs /app/node_modules/prisma
 
-# Entrypoint script
+# Entrypoint script + HTTPS proxy
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
+COPY https-proxy.js       ./https-proxy.js
 RUN chmod +x ./docker-entrypoint.sh
 
 # Uploads volume
@@ -69,5 +70,9 @@ ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 ENV DATABASE_URL="file:/data/localcdn.db"
 ENV UPLOADS_DIR="/data/uploads"
+# Internal HTTP port for Next.js (HTTPS proxy listens on PORT=3000)
+ENV NEXT_HTTP_PORT=3001
+# TLS certificate directory — persisted in the data volume
+ENV CERT_DIR="/data/certs"
 
 ENTRYPOINT ["./docker-entrypoint.sh"]

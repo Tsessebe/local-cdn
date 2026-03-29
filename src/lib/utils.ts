@@ -24,6 +24,22 @@ export function formatDate(dateStr: string): string {
   });
 }
 
-export function copyToClipboard(text: string): Promise<void> {
-  return navigator.clipboard.writeText(text);
+export async function copyToClipboard(text: string): Promise<void> {
+  // navigator.clipboard requires a secure context (HTTPS / localhost).
+  // Fall back to the legacy execCommand approach for any edge cases.
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+  } else {
+    const el = document.createElement('textarea');
+    el.value = text;
+    el.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0';
+    document.body.appendChild(el);
+    el.focus();
+    el.select();
+    try {
+      document.execCommand('copy');
+    } finally {
+      document.body.removeChild(el);
+    }
+  }
 }
